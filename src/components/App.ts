@@ -1,12 +1,10 @@
-import { Effect, Layer, Schema } from "effect"
+import { Schema } from "effect"
 import { React } from "effect-ui-react"
-import { ReactDomHost } from "effect-ui-react/dom"
 import { Play } from "lucide-react"
-import { GlassBadge } from "@/components/liquid-glass/glass-badge"
-import { IconTile } from "@/components/reui/icon-tile"
-import "./styles.css"
+import { GlassBadge } from "@/components/vendor/liquid-glass/glass-badge"
+import { IconTile } from "@/components/vendor/reui/icon-tile"
 
-const App = React.component({
+export const App = React.component({
   name: "App",
   model: Schema.Null,
   message: Schema.Never,
@@ -20,11 +18,3 @@ const App = React.component({
       h.el(GlassBadge).props({ className: "bg-orange-600 text-white" }).children("Beta"),
     ),
 })
-
-const root = document.getElementById("root")
-
-if (!root) {
-  throw new Error("Missing application root")
-}
-
-ReactDomHost.mount(App, {}, root).pipe(Layer.launch, Effect.runFork)

@@ -13,7 +13,7 @@
     ".windsurf/**",
     "tools/oxlint/anti-slop/**",
     "dist/**",
-    "src/components/liquid-glass/**"
+    "src/components/vendor/liquid-glass/**"
   ],
   "jsPlugins": [
     {

@@ -11,11 +11,11 @@
   },
   "iconLibrary": "lucide",
   "aliases": {
-    "components": "@/components",
-    "ui": "@/components/ui",
-    "utils": "@/lib/utils",
-    "lib": "@/lib",
-    "hooks": "@/hooks"
+    "components": "@/components/vendor",
+    "ui": "@/components/vendor/ui",
+    "utils": "@/components/vendor/lib/utils",
+    "lib": "@/components/vendor/lib",
+    "hooks": "@/components/vendor/hooks"
   },
   "registries": { "@reui": "https://reui.io/r/{style}/{name}.json" }
 }
