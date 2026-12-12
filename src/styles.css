@@ -1,0 +1,33 @@
+@import "tailwindcss" source("./");
+
+:root {
+  --background: white;
+  --foreground: var(--color-neutral-950);
+  --primary: var(--color-neutral-900);
+  --primary-foreground: white;
+  --secondary: var(--color-neutral-100);
+  --secondary-foreground: var(--color-neutral-900);
+  --accent: var(--secondary);
+  --accent-foreground: var(--secondary-foreground);
+  --destructive: var(--color-red-600);
+  --border: var(--color-neutral-200);
+  --ring: var(--color-neutral-400);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-ring: var(--ring);
+}
+
+body {
+  @apply bg-background text-foreground;
+}
