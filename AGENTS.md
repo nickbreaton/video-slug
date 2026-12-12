@@ -1,0 +1,2 @@
+- Do not add to this AGENTS.md file without explicit confirmation, it should remain very small.
+- The previous version of this project which relied on a hosted backed is available in git history from `42e663fe` and previous, if you need inspiration on yt-dlp specific or similar domain-level design search that for inspiration. Though we should still be building a new source of truth with updated patterns in the current iteration
