@@ -9,4 +9,4 @@ SHA-256 of sorted per-file shasum -a 256 output with ./ paths (C locale)
 24f771967ed0c6595fcac4adb93086b4996ccb06a570146f059e720bbf807acf  -
 
 Generic entry point tools/oxlint/anti-slop/index.ts is enabled.
-Optional tools/oxlint/anti-slop/effect/index.ts is included but inactive.
+Optional tools/oxlint/anti-slop/effect/index.ts is enabled.
