@@ -1,120 +1,119 @@
-import { Context, Effect, Layer, Schema } from "effect"
-
-export class KernelError extends Schema.TaggedError<KernelError>()("KernelError", {
-  message: Schema.String,
-}) {}
-
-// The tracks and the merged file must fit together outside the guest's RAM-backed /tmp.
-const scratch = { name: "video-slug-scratch", backend: "opfs" } as const
+import type { Fs, FsFile } from "unkernel/web"
+import { Context, Effect, Layer, Stream } from "effect"
+import { outputMount } from "@/LibraryLayout"
+import { KernelError } from "@/schema/Kernel"
+import type { OutputFs } from "./OutputFs"
 
 export interface Job {
   readonly program: string
   readonly args: string[]
-  /** The guest file to save once the program succeeds. */
-  readonly output: string
+  readonly output: OutputFs
+  readonly onSaving: () => void
   readonly onLine: (line: string) => void
 }
 
+const failure = (cause: unknown) => new KernelError({ message: String(cause) })
+
 const attempt = <A>(run: (signal: AbortSignal) => Promise<A>) =>
-  Effect.tryPromise({ try: run, catch: (cause) => new KernelError({ message: String(cause) }) })
+  Effect.tryPromise({ try: run, catch: failure })
 
-const readLines = async (stream: ReadableStream<Uint8Array>, onLine: (line: string) => void) => {
-  const decoder = new TextDecoder()
-  let pending = ""
+const readLines = (stream: ReadableStream<Uint8Array>, onLine: (line: string) => void) =>
+  Stream.fromReadableStream({ evaluate: () => stream, onError: failure }).pipe(
+    Stream.decodeText(),
+    Stream.splitLines,
+    Stream.runForEach((line) => Effect.sync(() => onLine(line.trimEnd()))),
+  )
 
-  await stream.pipeTo(new WritableStream<Uint8Array>({
-    write(bytes) {
-      const lines = (pending + decoder.decode(bytes, { stream: true })).split("\n")
+const boot = Effect.gen(function*() {
+  const { createKernel } = yield* attempt(() => import("unkernel/web"))
 
-      pending = lines.pop() ?? ""
-
-      for (const line of lines) onLine(line.trimEnd())
-    },
-  }))
-
-  if (pending) onLine(pending)
-}
-
-const boot = attempt(async () => {
-  const { createKernel, resetDataDisk } = await import("unkernel/web")
-
-  // Clear any incomplete download left by a closed tab.
-  await resetDataDisk(scratch)
-
-  return createKernel({
+  return yield* attempt(() => createKernel({
     distro: new URL("yt-dlp.erofs", document.baseURI).href,
     worker: true,
     memoryMiB: 768,
-    disks: [{ kind: "data", template: "bundled", ...scratch }],
     net: {
       kind: "net",
-      // src/server/services/Wisp.ts carries the guest's connections.
       backend: { kind: "wisp", servers: new URL("/wisp/", location.origin).href.replace(/^http/, "ws") },
     },
-  })
+  }))
 })
 
 type Vm = Effect.Success<typeof boot>
 
-const withVm = <A>(use: (vm: Vm, signal: AbortSignal) => Promise<A>) =>
+const withVm = <A>(use: (vm: Vm) => Effect.Effect<A, KernelError>) =>
   // TODO: Reuse the VM across commands and stop it after 60 seconds idle, once all users release it.
+  // Investigate RcMap for this purpose.
   Effect.acquireUseRelease(
     boot,
-    (vm) => attempt((signal) => use(vm, signal)),
-    (vm) => Effect.promise(async () => {
-      vm.stop()
-      await vm.exited
-
-      const { resetDataDisk } = await import("unkernel/web")
-
-      await resetDataDisk(scratch)
-    }).pipe(Effect.catchCause(Effect.logWarning)),
+    use,
+    (vm) => Effect.sync(() => vm.stop()).pipe(
+      Effect.andThen(attempt(() => vm.exited)),
+      Effect.catch(Effect.logWarning),
+    ),
   )
 
 const exec = (program: string, args: string[]) =>
-  withVm(async (vm, signal) => {
-    const { exitCode, stdout, stderr } = await vm.exec(program, args, { signal, timeout: 120_000 })
+  withVm((vm) => Effect.gen(function*() {
+    const { exitCode, stdout, stderr } = yield* attempt((signal) => vm.exec(program, args, { signal, timeout: 120_000 }))
 
-    if (exitCode !== 0) throw new Error(stderr || `${program} failed`)
+    if (exitCode !== 0) return yield* Effect.fail(failure(stderr || `${program} failed`))
 
     return stdout
-  })
+  }))
 
-const run = ({ program, args, output, onLine }: Job) =>
-  withVm(async (vm, signal) => {
-    const child = await vm.spawn(program, args, { pty: false, signal })
+// Only unkernel's 9p callbacks need promises.
+const guestFile = ({ read, writer }: Effect.Success<ReturnType<OutputFs["open"]>>): FsFile => {
+  const file = { read: (offset: number, length: number) => Effect.runPromise(read(offset, length)) }
+
+  if (!writer) return file
+
+  return {
+    ...file,
+    setattr: ({ size }) => size === undefined ? undefined : Effect.runPromise(writer.truncate(size)),
+    write: (position, data) => Effect.runPromise(writer.write(position, data)),
+    close: () => Effect.runPromise(writer.close),
+  }
+}
+
+const guestFs = (output: OutputFs): Fs => ({
+  getattr: (path) => path === "/"
+    ? { type: "dir", mode: 0o755 }
+    : Effect.runPromise(output.stat(path).pipe(Effect.map((stat) => ({ type: "file" as const, ...stat })))),
+  readdir: () => Effect.runPromise(output.names.pipe(
+    Effect.map((names) => names.map((name) => ({ name, type: "file" as const }))),
+  )),
+  open: (path, flags) => Effect.runPromise(output.open(path, flags.write, flags.truncate).pipe(Effect.map(guestFile))),
+  create: (path) => Effect.runPromise(output.create(path).pipe(Effect.map(guestFile))),
+  setattr: (path, { size }) => size === undefined ? undefined : Effect.runPromise(output.truncate(path, size)),
+  remove: (path) => Effect.runPromise(output.remove(path)),
+  rename: (from, to) => Effect.runPromise(output.rename(from, to)),
+})
+
+const run = ({ program, args, output, onLine, onSaving }: Job) =>
+  withVm((vm) => Effect.gen(function*() {
+    const mount = yield* attempt(() => vm.mount(outputMount, guestFs(output)))
+    const child = yield* attempt((signal) => vm.spawn(program, args, { pty: false, signal }))
     const errors: string[] = []
 
-    const [end] = await Promise.all([
-      child.ended,
+    const [end] = yield* Effect.all([
+      attempt(() => child.ended),
       readLines(child.stdout, onLine),
       readLines(child.stderr, (line) => errors.push(line)),
-      child.stdin.close(),
-    ])
+      attempt(() => child.stdin.close()),
+    ], { concurrency: "unbounded" })
 
-    if (end.type !== "exit" || end.code !== 0) throw new Error(errors.join("\n") || `${program} failed`)
+    if (end.type !== "exit" || end.code !== 0) {
+      return yield* Effect.fail(failure(errors.join("\n") || `${program} failed`))
+    }
 
-    onLine("[save]")
+    onSaving()
 
-    const root = await navigator.storage.getDirectory()
-    const handle = await root.getFileHandle("video.mp4", { create: true })
-    const file = await handle.createWritable()
-    const reader = await vm.spawn("cat", [output], { pty: false, signal })
-
-    const [copied] = await Promise.all([
-      reader.ended,
-      reader.stdout.pipeTo(file, { signal }),
-      reader.stdin.close(),
-    ])
-
-    if (copied.type !== "exit" || copied.code !== 0) throw new Error("Could not read the finished video")
-
-    return handle.getFile()
-  })
+    yield* attempt(() => mount.unmount())
+  }))
 
 export class Kernel extends Context.Service<Kernel, {
   readonly exec: (program: string, args: string[]) => Effect.Effect<string, KernelError>
-  readonly run: (job: Job) => Effect.Effect<File, KernelError>
+  readonly run: (job: Job) => Effect.Effect<void, KernelError>
 }>()("video-slug/services/Kernel") {
   static readonly layer = Layer.succeed(Kernel, Kernel.of({ exec, run }))
 }

@@ -1,14 +1,12 @@
-import { Context, Effect, Layer, Queue, Schema, Stream } from "effect"
-import { Kernel, type KernelError } from "./Kernel"
+import { Context, Effect, Layer, Queue, Stream } from "effect"
+import { mergeFormat, outputTemplate } from "@/LibraryLayout"
+import type { DownloadFormat, DownloadUpdate } from "@/schema/Download"
+import type { KernelError } from "@/schema/Kernel"
+import type { StorageError } from "@/schema/Storage"
+import { Kernel } from "./Kernel"
+import { Storage } from "./Storage"
 
 export const testVideo = "https://youtu.be/yvVo3eq0UKE"
-
-export const DownloadUpdate = Schema.Struct({
-  status: Schema.String,
-  percent: Schema.NullOr(Schema.Number),
-  /** An object URL for the finished file. */
-  file: Schema.NullOr(Schema.String),
-})
 
 const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1)
 
@@ -52,38 +50,47 @@ const describe = (line: string) => {
 
   if (line.startsWith("[Merger]")) return { status: "Merging video and audio…", percent: null }
 
-  if (line === "[save]") return { status: "Saving…", percent: null }
-
   return null
 }
 
+// An MP4 container alone doesn't guarantee that the browser can decode its tracks.
+const formatSelectors = {
+  BestAvailable: "bv*+ba/b",
+  Mp4H264Aac: "bv[ext=mp4][vcodec^=avc1]+ba[ext=m4a][acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]",
+} satisfies Record<DownloadFormat, string>
+
 export class YtDlp extends Context.Service<YtDlp, {
   readonly version: Effect.Effect<string, KernelError>
-  readonly download: Stream.Stream<typeof DownloadUpdate.Type, KernelError>
+  readonly download: (format: DownloadFormat) => Stream.Stream<typeof DownloadUpdate.Type, KernelError | StorageError>
 }>()("video-slug/services/YtDlp") {
   static readonly layer = Layer.effect(YtDlp, Effect.gen(function*() {
     const kernel = yield* Kernel
+    const storage = yield* Storage
 
     return YtDlp.of({
       version: kernel.exec("yt-dlp", ["--version"]).pipe(Effect.map((output) => output.trim())),
-      download: Stream.callback<typeof DownloadUpdate.Type, KernelError>((queue) => {
+      download: (format) => Stream.callback<typeof DownloadUpdate.Type, KernelError | StorageError>((queue) => {
         // yt-dlp reports each track separately. The average leaves out boot and merging.
         let bytes = 0
         let seconds = 0
 
-        return kernel.run({
+        return storage.save((output) => kernel.run({
           program: "yt-dlp",
           args: [
             "--progress", "--newline", "--progress-delta", "0.5",
             "--socket-timeout", "30", "--retries", "3",
             // QuickJS can spend minutes on the player challenge in the emulated guest.
             "--no-playlist", "--no-js-runtimes",
-            "-f", "bv*+ba/b", "--merge-output-format", "mp4",
+            "-f", formatSelectors[format], "--merge-output-format", mergeFormat,
+            // Faststart rereads the output before OPFS commits it on close.
+            "--postprocessor-args", "Merger+ffmpeg_o:-movflags -faststart",
             "--progress-template",
             "download:transfer %(progress.status)s %(progress.downloaded_bytes)s %(progress.elapsed)s %(progress.total_bytes,progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s %(info.vcodec)s",
-            "-o", "/home/user/video.%(ext)s", "--", testVideo,
+            "--no-part", "--no-mtime", "--write-info-json",
+            "-o", outputTemplate, "--", testVideo,
           ],
-          output: "/home/user/video.mp4",
+          output,
+          onSaving: () => Queue.offerUnsafe(queue, { status: "Saving…", percent: null, itemId: null }),
           onLine: (line) => {
             if (line.startsWith("transfer finished ")) {
               const track = parse(line)
@@ -94,16 +101,16 @@ export class YtDlp extends Context.Service<YtDlp, {
 
             const update = describe(line)
 
-            if (update) Queue.offerUnsafe(queue, { ...update, file: null })
+            if (update) Queue.offerUnsafe(queue, { ...update, itemId: null })
           },
-        }).pipe(
+        })).pipe(
           Effect.matchEffect({
             onFailure: (error) => Queue.fail(queue, error),
-            onSuccess: (file) =>
+            onSuccess: (itemId) =>
               Queue.offer(queue, {
                 status: `${mbps(bytes / seconds)} · ${mb(bytes)} MB in ${seconds.toFixed(1)} s`,
                 percent: null,
-                file: URL.createObjectURL(file),
+                itemId,
               }).pipe(Effect.andThen(Queue.end(queue))),
           }),
           Effect.forkScoped,
