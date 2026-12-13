@@ -1,12 +1,10 @@
 import { Context, Effect, Layer, Queue, Stream } from "effect"
 import { mergeFormat, outputTemplate } from "@/LibraryLayout"
-import type { DownloadFormat, DownloadUpdate } from "@/schema/Download"
+import type { DownloadFormat, DownloadRequest, DownloadUpdate } from "@/schema/Download"
 import type { KernelError } from "@/schema/Kernel"
 import type { StorageError } from "@/schema/Storage"
 import { Kernel } from "./Kernel"
 import { Storage } from "./Storage"
-
-export const testVideo = "https://youtu.be/yvVo3eq0UKE"
 
 const mb = (bytes: number) => (bytes / 1_000_000).toFixed(1)
 
@@ -56,12 +54,18 @@ const describe = (line: string) => {
 // An MP4 container alone doesn't guarantee that the browser can decode its tracks.
 const formatSelectors = {
   BestAvailable: "bv*+ba/b",
-  Mp4H264Aac: "bv[ext=mp4][vcodec^=avc1]+ba[ext=m4a][acodec^=mp4a]/b[ext=mp4][vcodec^=avc1][acodec^=mp4a]",
+  Mp4H264Aac: [
+    "bv[ext=mp4][vcodec^=avc1]+ba[ext=m4a][acodec^=mp4a]",
+    "b[ext=mp4][vcodec^=avc1][acodec^=mp4a]",
+    // X often omits codec labels. Allow unknowns only after confirmed matches.
+    "b[ext=mp4][protocol=https][vcodec^=?avc1][acodec^=?mp4a]",
+    "bv[ext=mp4][vcodec^=avc1]+ba[ext=mp4][acodec^=?mp4a]",
+  ].join("/"),
 } satisfies Record<DownloadFormat, string>
 
 export class YtDlp extends Context.Service<YtDlp, {
   readonly version: Effect.Effect<string, KernelError>
-  readonly download: (format: DownloadFormat) => Stream.Stream<typeof DownloadUpdate.Type, KernelError | StorageError>
+  readonly download: (request: DownloadRequest) => Stream.Stream<typeof DownloadUpdate.Type, KernelError | StorageError>
 }>()("video-slug/services/YtDlp") {
   static readonly layer = Layer.effect(YtDlp, Effect.gen(function*() {
     const kernel = yield* Kernel
@@ -69,7 +73,7 @@ export class YtDlp extends Context.Service<YtDlp, {
 
     return YtDlp.of({
       version: kernel.exec("yt-dlp", ["--version"]).pipe(Effect.map((output) => output.trim())),
-      download: (format) => Stream.callback<typeof DownloadUpdate.Type, KernelError | StorageError>((queue) => {
+      download: ({ url, format }) => Stream.callback<typeof DownloadUpdate.Type, KernelError | StorageError>((queue) => {
         // yt-dlp reports each track separately. The average leaves out boot and merging.
         let bytes = 0
         let seconds = 0
@@ -80,14 +84,16 @@ export class YtDlp extends Context.Service<YtDlp, {
             "--progress", "--newline", "--progress-delta", "0.5",
             "--socket-timeout", "30", "--retries", "3",
             // QuickJS can spend minutes on the player challenge in the emulated guest.
-            "--no-playlist", "--no-js-runtimes",
+            "--no-js-runtimes",
+            // Multi-video posts can still be playlists. Each library item owns one video and one info file.
+            "--no-playlist", "--playlist-items", "1", "--no-write-playlist-metafiles",
             "-f", formatSelectors[format], "--merge-output-format", mergeFormat,
             // Faststart rereads the output before OPFS commits it on close.
             "--postprocessor-args", "Merger+ffmpeg_o:-movflags -faststart",
             "--progress-template",
             "download:transfer %(progress.status)s %(progress.downloaded_bytes)s %(progress.elapsed)s %(progress.total_bytes,progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s %(info.vcodec)s",
             "--no-part", "--no-mtime", "--write-info-json",
-            "-o", outputTemplate, "--", testVideo,
+            "-o", outputTemplate, "--", url,
           ],
           output,
           onSaving: () => Queue.offerUnsafe(queue, { status: "Saving…", percent: null, itemId: null }),
