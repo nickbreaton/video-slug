@@ -19,7 +19,7 @@ This plan is intended to be implemented in small, reviewable chunks, not all at 
 - Show quality, estimated size and device compatibility when known. Offer a sensible default and let the user choose another format.
 - Add the selection to the queue and continue browsing or adding links. 
 
-Note: Using unkernal allows us to download just once to the device itself. Sometimes multiple streams are combined with ffmpeg, so this elinamtes work on the server and double douwnloading of initial then combined resources.
+Note: Using unkernal allows us to download just once to the device itself. Sometimes multiple streams are combined with ffmpeg, so this elinamtes work on the server and double douwnloading of initial then combined resources. It also allows the browser to select the best codec for its needs.
 
 ### Manage downloads
 
@@ -103,4 +103,3 @@ library/<item-id>/
 ### Security
 
 - Keep the prototype private. Wisp currently has no authentication or destination restrictions. Before exposing it, validate origins, control access, restrict destinations including private networks, and limit resource use. Keep the no-setup phone experience as a design constraint.
-
