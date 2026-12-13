@@ -7,7 +7,7 @@ docker run --rm --platform linux/arm64 -i alpine:3.24 sh -e > public/yt-dlp.erof
 apk add --no-cache erofs-utils >&2
 mkdir -p /guest/etc/apk
 cp -r /etc/apk/keys /etc/apk/repositories /guest/etc/apk/
-apk --root /guest --initdb --no-cache add alpine-baselayout busybox ca-certificates yt-dlp-core >&2
+apk --root /guest --initdb --no-cache add alpine-baselayout busybox ca-certificates yt-dlp-core ffmpeg yt-dlp-ejs yt-dlp-ejs-rt-quickjs >&2
 chroot /guest /bin/busybox adduser -D user
 echo videoslug > /guest/usr/lib/kw-distro
 cat > /guest/etc/inittab <<'INIT'

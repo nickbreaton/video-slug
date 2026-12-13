@@ -1,2 +1,2 @@
 tools/oxlint/anti-slop/** linguist-vendored
-src/components/vendor/liquid-glass/** linguist-vendored
+src/client/components/vendor/liquid-glass/** linguist-vendored

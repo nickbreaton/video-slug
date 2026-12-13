@@ -7,9 +7,10 @@
     "strict": true,
     "exactOptionalPropertyTypes": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
-    "types": ["vite/client"],
-    "paths": { "@/*": ["./src/*"] }
+    "types": ["vite/client", "node"],
+    "paths": { "@/*": ["./src/client/*"] }
   },
   "include": ["src", "vite.config.ts"]
 }

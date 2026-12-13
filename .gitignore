@@ -4,3 +4,6 @@ dist/
 
 /public/yt-dlp.erofs*
 /downloads/
+
+.output/
+.nitro/
