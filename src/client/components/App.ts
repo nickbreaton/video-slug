@@ -11,6 +11,7 @@ import { Item, ItemId } from "@/schema/Library"
 import { StorageError } from "@/schema/Storage"
 import { Library } from "@/services/Library"
 import { YtDlp } from "@/services/YtDlp"
+import { Thumbnail } from "./Thumbnail"
 
 const Message = UiSchema.TaggedEnum({
   Open: { id: ItemId },
@@ -217,10 +218,13 @@ export const App = React.component({
         h.h2.props({ className: "font-semibold" }).children("Saved videos"),
         ...videos.map((item) => h.div.key(item.id).props({ className: "grid gap-2" }).children(
           h.button.props({
-            className: "text-left text-sm underline disabled:no-underline",
+            className: "flex items-center gap-3 text-left text-sm underline disabled:no-underline",
             disabled: model.selected !== null,
             onClick: h.event(Message.Open({ id: item.id })),
-          }).children(item.title),
+          }).children(
+            Thumbnail(h, { key: item.id, props: { id: item.id } }),
+            h.span.props({ className: "line-clamp-3 min-w-0" }).children(item.title),
+          ),
           model.selected === item.id && model.url ? h.div.props({ className: "grid gap-2" }).children(
             h.video.props({
               controls: true,

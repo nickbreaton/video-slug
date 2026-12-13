@@ -32,8 +32,8 @@ const save = <E>(run: (output: OutputFs) => Effect.Effect<void, E>) => Effect.ge
 
       yield* run(output)
 
-      const media = yield* output.finish
-      const state: typeof ItemState.Type = { media, completedAt: Date.now() }
+      const finished = yield* output.finish
+      const state: typeof ItemState.Type = { ...finished, completedAt: Date.now() }
 
       yield* Opfs.writeText(directory, stateFile, JSON.stringify(state))
 

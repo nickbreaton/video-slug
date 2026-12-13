@@ -7,6 +7,7 @@ export type ItemId = typeof ItemId.Type
 
 export const ItemState = Schema.Struct({
   media: Schema.Literals(mediaFiles),
+  thumbnail: Schema.optional(Schema.String),
   completedAt: Schema.Number,
 })
 

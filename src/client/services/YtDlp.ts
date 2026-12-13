@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Queue, Stream } from "effect"
-import { mergeFormat, outputTemplate } from "@/LibraryLayout"
+import { mergeFormat, outputTemplate, thumbnailTemplate } from "@/LibraryLayout"
 import type { DownloadFormat, DownloadRequest, DownloadUpdate } from "@/schema/Download"
 import type { KernelError } from "@/schema/Kernel"
 import type { StorageError } from "@/schema/Storage"
@@ -92,8 +92,8 @@ export class YtDlp extends Context.Service<YtDlp, {
             "--postprocessor-args", "Merger+ffmpeg_o:-movflags -faststart",
             "--progress-template",
             "download:transfer %(progress.status)s %(progress.downloaded_bytes)s %(progress.elapsed)s %(progress.total_bytes,progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s %(info.vcodec)s",
-            "--no-part", "--no-mtime", "--write-info-json",
-            "-o", outputTemplate, "--", url,
+            "--no-part", "--no-mtime", "--write-info-json", "--write-thumbnail",
+            "-o", outputTemplate, "-o", `thumbnail:${thumbnailTemplate}`, "--", url,
           ],
           output,
           onSaving: () => Queue.offerUnsafe(queue, { status: "Saving…", percent: null, itemId: null }),

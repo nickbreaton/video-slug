@@ -1,5 +1,5 @@
 import { Effect, type Scope } from "effect"
-import { mediaFiles, outputName } from "@/LibraryLayout"
+import { isThumbnail, mediaFiles, outputName } from "@/LibraryLayout"
 import type { StorageError } from "@/schema/Storage"
 import * as Opfs from "./Opfs"
 
@@ -103,7 +103,10 @@ export const outputFs = (directory: FileSystemDirectoryHandle, scope: Scope.Scop
 
       if (!file.size) return yield* Effect.fail(Opfs.failure("Empty video"))
 
-      return media
+      // yt-dlp moves the thumbnail into place last. That rename leaves its OPFS name unchanged.
+      const thumbnail = Array.from(files).find(([path]) => isThumbnail(path.slice(1)))?.[1].name
+
+      return { media, thumbnail }
     }),
   }
 }
